@@ -7,9 +7,10 @@ import pandas as pd
 class TradingEngine:
     """Simulated trading engine for automated forex trading"""
     
-    def __init__(self, market_data_provider, ai_analyzer):
+    def __init__(self, market_data_provider, ai_analyzer, mt5_connector=None):
         self.market_data = market_data_provider
         self.ai_analyzer = ai_analyzer
+        self.mt5_connector = mt5_connector
         self.is_running = False
         self.current_positions = {}
         self.trade_history = []

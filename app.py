@@ -9,6 +9,7 @@ import threading
 from market_data import MarketDataProvider
 from ai_analyzer import AIMarketAnalyzer
 from trading_engine import TradingEngine
+from mt5_connector import MT5Connector
 
 # Page configuration
 st.set_page_config(
@@ -23,10 +24,13 @@ if 'market_data' not in st.session_state:
     st.session_state.market_data = MarketDataProvider()
 if 'ai_analyzer' not in st.session_state:
     st.session_state.ai_analyzer = AIMarketAnalyzer()
+if 'mt5_connector' not in st.session_state:
+    st.session_state.mt5_connector = MT5Connector()
 if 'trading_engine' not in st.session_state:
     st.session_state.trading_engine = TradingEngine(
         st.session_state.market_data,
-        st.session_state.ai_analyzer
+        st.session_state.ai_analyzer,
+        st.session_state.mt5_connector
     )
 
 # Main title
@@ -35,6 +39,55 @@ st.markdown("---")
 
 # Sidebar controls
 st.sidebar.header("Trading Controls")
+
+# MT4/MT5 Connection Section  
+st.sidebar.markdown("---")
+st.sidebar.subheader("🔗 MT4/MT5 Connection")
+
+connection_status = st.session_state.mt5_connector.get_connection_status()
+
+if connection_status['connected']:
+    st.sidebar.success("✅ Connected to MT5")
+    if st.sidebar.button("🔌 Disconnect", key="disconnect_mt5"):
+        success, message = st.session_state.mt5_connector.disconnect()
+        if success:
+            st.sidebar.success(message)
+        else:
+            st.sidebar.error(message)
+else:
+    st.sidebar.error("❌ Not Connected")
+    
+    with st.sidebar.expander("Connect to MT4/MT5", expanded=not connection_status['mt5_available']):
+        if not connection_status['mt5_available']:
+            st.warning("⚠️ MetaTrader5 library not available on Linux. Running in simulation mode with real market data.")
+            st.info("💡 For live MT5 trading, deploy on Windows environment or use mt5linux bridge.")
+        
+        mt5_login = st.number_input("Login", value=0, key="mt5_login", help="Your MT5 account login number")
+        mt5_password = st.text_input("Password", type="password", key="mt5_password", help="Your MT5 account password")
+        mt5_server = st.text_input("Server", placeholder="e.g., MetaQuotes-Demo", key="mt5_server", help="Your broker's server name")
+        mt5_path = st.text_input("MT5 Path (Optional)", placeholder="C:\\Program Files\\MetaTrader 5\\terminal64.exe", key="mt5_path", help="Path to MT5 installation")
+        
+        if st.button("🚀 Connect to MT5", key="connect_mt5"):
+            if mt5_login and mt5_password and mt5_server:
+                if mt5_path:
+                    success, message = st.session_state.mt5_connector.connect(
+                        login=int(mt5_login), 
+                        password=mt5_password, 
+                        server=mt5_server,
+                        path=mt5_path
+                    )
+                else:
+                    success, message = st.session_state.mt5_connector.connect(
+                        login=int(mt5_login), 
+                        password=mt5_password, 
+                        server=mt5_server
+                    )
+                if success:
+                    st.success(message)
+                else:
+                    st.error(message)
+            else:
+                st.error("Please fill in login, password, and server")
 
 # Currency pair selection
 currency_pairs = st.session_state.market_data.get_currency_pairs()
@@ -145,30 +198,97 @@ with col1:
             delta=None
         )
         
+        # Add real-time chart controls
+        col_chart1, col_chart2, col_chart3 = st.columns(3)
+        with col_chart1:
+            timeframe = st.selectbox("Timeframe", ["1m", "5m", "15m", "1h", "4h", "1d"], index=1, key="chart_timeframe")
+        with col_chart2:
+            chart_type = st.selectbox("Chart Type", ["Candlestick", "Line", "OHLC"], index=0, key="chart_type")
+        with col_chart3:
+            auto_refresh = st.checkbox("Auto Refresh", value=True, key="auto_refresh")
+        
+        # Map timeframe to yfinance parameters
+        timeframe_map = {
+            "1m": ("1d", "1m"),
+            "5m": ("1d", "5m"), 
+            "15m": ("5d", "15m"),
+            "1h": ("5d", "1h"),
+            "4h": ("30d", "4h"),
+            "1d": ("90d", "1d")
+        }
+        period, interval = timeframe_map.get(timeframe, ("1d", "5m"))
+        
         # Get historical data for chart
         historical_data = st.session_state.market_data.get_historical_data(
-            selected_pair, period="1d", interval="5m"
+            selected_pair, period=period, interval=interval
         )
         
         if historical_data is not None and not historical_data.empty:
-            # Create price chart
+            # Create price chart based on selected type
             fig = go.Figure()
             
-            fig.add_trace(go.Candlestick(
-                x=historical_data.index,
-                open=historical_data['Open'],
-                high=historical_data['High'],
-                low=historical_data['Low'],
-                close=historical_data['Close'],
-                name=selected_pair
-            ))
+            if chart_type == "Candlestick":
+                fig.add_trace(go.Candlestick(
+                    x=historical_data.index,
+                    open=historical_data['Open'],
+                    high=historical_data['High'],
+                    low=historical_data['Low'],
+                    close=historical_data['Close'],
+                    name=selected_pair
+                ))
+            elif chart_type == "Line":
+                fig.add_trace(go.Scatter(
+                    x=historical_data.index,
+                    y=historical_data['Close'],
+                    mode='lines',
+                    name=f"{selected_pair} Close",
+                    line=dict(color='blue', width=2)
+                ))
+            elif chart_type == "OHLC":
+                fig.add_trace(go.Ohlc(
+                    x=historical_data.index,
+                    open=historical_data['Open'],
+                    high=historical_data['High'],
+                    low=historical_data['Low'],
+                    close=historical_data['Close'],
+                    name=selected_pair
+                ))
+            
+            # Enhanced chart with indicators
+            if st.checkbox("Show Technical Indicators", key="show_indicators"):
+                # Calculate and display technical indicators
+                indicators_data = st.session_state.market_data.calculate_technical_indicators(historical_data.copy())
+                
+                # Add moving averages to chart
+                if indicators_data.get('sma_20'):
+                    sma_data = historical_data.copy()
+                    sma_data['SMA_20'] = sma_data['Close'].rolling(window=20).mean()
+                    fig.add_trace(go.Scatter(
+                        x=sma_data.index,
+                        y=sma_data['SMA_20'],
+                        mode='lines',
+                        name='SMA 20',
+                        line=dict(color='orange', width=1)
+                    ))
+                
+                # Display indicator metrics
+                col_ind1, col_ind2, col_ind3, col_ind4 = st.columns(4)
+                with col_ind1:
+                    st.metric("RSI", f"{indicators_data.get('rsi', 0):.1f}" if indicators_data.get('rsi') else "N/A")
+                with col_ind2:
+                    st.metric("MACD", f"{indicators_data.get('macd', 0):.5f}" if indicators_data.get('macd') else "N/A")
+                with col_ind3:
+                    st.metric("BB Upper", f"{indicators_data.get('bb_upper', 0):.5f}" if indicators_data.get('bb_upper') else "N/A")
+                with col_ind4:
+                    st.metric("Volatility", f"{indicators_data.get('volatility', 0):.5f}" if indicators_data.get('volatility') else "N/A")
             
             fig.update_layout(
-                title=f"{selected_pair} Price Chart (5-minute intervals)",
+                title=f"{selected_pair} {chart_type} Chart ({timeframe} intervals)",
                 yaxis_title="Price",
                 xaxis_title="Time",
-                height=400,
-                xaxis_rangeslider_visible=False
+                height=500,
+                xaxis_rangeslider_visible=False,
+                showlegend=True
             )
             
             st.plotly_chart(fig, use_container_width=True)
@@ -178,13 +298,21 @@ with col1:
 with col2:
     st.subheader("💰 Account Summary")
     
-    account_summary = st.session_state.trading_engine.get_account_summary()
-    
-    st.metric("Balance", f"${account_summary['balance']:,.2f}")
-    st.metric("Unrealized P&L", f"${account_summary['unrealized_pnl']:,.2f}")
-    st.metric("Equity", f"${account_summary['equity']:,.2f}")
-    st.metric("Open Positions", account_summary['open_positions'])
-    st.metric("Total Trades", account_summary['total_trades'])
+    # Use MT5 account info if connected, otherwise use trading engine
+    if st.session_state.mt5_connector.is_connected:
+        mt5_account = st.session_state.mt5_connector.get_account_info()
+        st.metric("Balance", f"${mt5_account['balance']:,.2f}")
+        st.metric("Equity", f"${mt5_account['equity']:,.2f}")
+        st.metric("Free Margin", f"${mt5_account['free_margin']:,.2f}")
+        st.metric("Login", mt5_account['login'])
+        st.metric("Server", mt5_account['server'])
+    else:
+        account_summary = st.session_state.trading_engine.get_account_summary()
+        st.metric("Balance", f"${account_summary['balance']:,.2f}")
+        st.metric("Unrealized P&L", f"${account_summary['unrealized_pnl']:,.2f}")
+        st.metric("Equity", f"${account_summary['equity']:,.2f}")
+        st.metric("Open Positions", account_summary['open_positions'])
+        st.metric("Total Trades", account_summary['total_trades'])
 
 with col3:
     st.subheader("🤖 AI Analysis")

@@ -11,6 +11,7 @@ class MarketDataProvider:
     
     def __init__(self):
         self.currency_pairs = {
+            # Forex pairs
             'EUR/USD': 'EURUSD=X',
             'GBP/USD': 'GBPUSD=X', 
             'USD/JPY': 'USDJPY=X',
@@ -20,7 +21,13 @@ class MarketDataProvider:
             'NZD/USD': 'NZDUSD=X',
             'EUR/GBP': 'EURGBP=X',
             'EUR/JPY': 'EURJPY=X',
-            'GBP/JPY': 'GBPJPY=X'
+            'GBP/JPY': 'GBPJPY=X',
+            # Cryptocurrencies
+            'Bitcoin': 'BTC-USD',
+            # Commodities
+            'Gold': 'GC=F',
+            # Indices
+            'US30': '^DJI'
         }
         self.cache = {}
         self.last_update = {}
