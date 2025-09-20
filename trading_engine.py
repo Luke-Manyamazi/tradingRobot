@@ -19,8 +19,11 @@ class TradingEngine:
         self.trading_mode = "BOTH"
         self.trading_thread = None
         self.last_analysis = None
+        self.max_positions = 5  # Maximum number of open positions
+        self.max_trades_per_session = 50  # Maximum trades per session
+        self.trades_this_session = 0
         
-    def start_trading(self, pair, lot_size, trading_mode):
+    def start_trading(self, pair, lot_size, trading_mode, max_positions=5, max_trades=50):
         """Start automated trading"""
         if self.is_running:
             return False, "Trading is already running"
@@ -28,13 +31,16 @@ class TradingEngine:
         self.current_pair = pair
         self.lot_size = lot_size
         self.trading_mode = trading_mode
+        self.max_positions = max_positions
+        self.max_trades_per_session = max_trades
+        self.trades_this_session = 0
         self.is_running = True
         
         # Start trading in a separate thread
         self.trading_thread = threading.Thread(target=self._trading_loop, daemon=True)
         self.trading_thread.start()
         
-        return True, f"Started trading {pair} with {lot_size} lot size in {trading_mode} mode"
+        return True, f"Started trading {pair} with {lot_size} lot size in {trading_mode} mode (Max positions: {max_positions}, Max trades: {max_trades})"
     
     def stop_trading(self):
         """Stop automated trading"""
@@ -100,6 +106,15 @@ class TradingEngine:
     def _open_position(self, action, analysis):
         """Open a new trading position"""
         try:
+            # Check position limits
+            if len(self.current_positions) >= self.max_positions:
+                print(f"Cannot open position: Maximum positions ({self.max_positions}) reached")
+                return
+            
+            if self.trades_this_session >= self.max_trades_per_session:
+                print(f"Cannot open position: Maximum trades per session ({self.max_trades_per_session}) reached")
+                return
+            
             current_price = analysis.get('entry_price', 0)
             if current_price <= 0:
                 current_price = self.market_data.get_current_price(self.current_pair)
@@ -135,7 +150,10 @@ class TradingEngine:
             trade_record['status'] = 'OPEN'
             self.trade_history.append(trade_record)
             
-            print(f"Opened {action} position for {self.current_pair} at {current_price}")
+            # Increment trade counter
+            self.trades_this_session += 1
+            
+            print(f"Opened {action} position for {self.current_pair} at {current_price} (Trade #{self.trades_this_session}/{self.max_trades_per_session})")
             
         except Exception as e:
             print(f"Error opening position: {e}")

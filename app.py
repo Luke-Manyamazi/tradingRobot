@@ -67,13 +67,35 @@ trading_mode_display = st.sidebar.selectbox(
 )
 trading_mode = trading_mode_options[trading_mode_display]
 
+# Position controls
+st.sidebar.markdown("---")
+st.sidebar.subheader("Position Settings")
+
+max_positions = st.sidebar.number_input(
+    "Max Open Positions",
+    min_value=1,
+    max_value=20,
+    value=5,
+    step=1,
+    help="Maximum number of positions that can be open simultaneously"
+)
+
+max_trades = st.sidebar.number_input(
+    "Max Trades per Session",
+    min_value=1,
+    max_value=200,
+    value=50,
+    step=1,
+    help="Maximum number of trades allowed in one trading session"
+)
+
 # Start/Stop button
 col1, col2 = st.sidebar.columns(2)
 with col1:
     if st.button("🚀 START", type="primary", use_container_width=True):
         if not st.session_state.trading_engine.is_running:
             success, message = st.session_state.trading_engine.start_trading(
-                selected_pair, lot_size, trading_mode
+                selected_pair, lot_size, trading_mode, max_positions, max_trades
             )
             if success:
                 st.success(message)
@@ -101,6 +123,8 @@ if st.session_state.trading_engine.is_running:
     st.sidebar.write(f"**Pair:** {st.session_state.trading_engine.current_pair}")
     st.sidebar.write(f"**Lot Size:** {st.session_state.trading_engine.lot_size}")
     st.sidebar.write(f"**Mode:** {st.session_state.trading_engine.trading_mode}")
+    st.sidebar.write(f"**Max Positions:** {st.session_state.trading_engine.max_positions}")
+    st.sidebar.write(f"**Trades:** {st.session_state.trading_engine.trades_this_session}/{st.session_state.trading_engine.max_trades_per_session}")
 else:
     st.sidebar.error("🔴 Trading Stopped")
 

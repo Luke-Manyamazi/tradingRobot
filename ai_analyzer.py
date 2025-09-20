@@ -1,14 +1,30 @@
 import json
 import os
-from openai import OpenAI
+from google import genai
+from google.genai import types
 from datetime import datetime
+from pydantic import BaseModel
+
+
+class TradingRecommendation(BaseModel):
+    action: str
+    confidence: float
+    risk_level: str
+    entry_price: float
+    stop_loss: float
+    take_profit: float
+    reasoning: str
+    technical_signals: list[str]
+    market_sentiment: str
 
 
 class AIMarketAnalyzer:
-    """AI-powered market analysis using OpenAI for trading decisions"""
+    """AI-powered market analysis using Gemini for trading decisions"""
     
     def __init__(self):
-        self.openai = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+        # IMPORTANT: KEEP THIS COMMENT - using google-genai integration 
+        # Note that the newest Gemini model series is "gemini-2.5-flash" or "gemini-2.5-pro"
+        self.client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
         
     def analyze_market_conditions(self, pair, market_data, trading_mode):
         """
@@ -18,37 +34,37 @@ class AIMarketAnalyzer:
             # Prepare market data for AI analysis
             analysis_prompt = self._prepare_analysis_prompt(pair, market_data, trading_mode)
             
-            # the newest OpenAI model is "gpt-5" which was released August 7, 2025.
-            # do not change this unless explicitly requested by the user
-            response = self.openai.chat.completions.create(
-                model="gpt-5",
-                messages=[
-                    {
-                        "role": "system",
-                        "content": """You are an expert forex trading analyst. Analyze the provided market data and give trading recommendations.
-                        
-                        Respond with JSON in this exact format:
-                        {
-                            "action": "BUY" | "SELL" | "HOLD",
-                            "confidence": 0.0-1.0,
-                            "risk_level": "LOW" | "MEDIUM" | "HIGH",
-                            "entry_price": number,
-                            "stop_loss": number,
-                            "take_profit": number,
-                            "reasoning": "detailed explanation",
-                            "technical_signals": ["list", "of", "signals"],
-                            "market_sentiment": "BULLISH" | "BEARISH" | "NEUTRAL"
-                        }"""
-                    },
-                    {"role": "user", "content": analysis_prompt}
+            system_prompt = """You are an expert forex trading analyst. Analyze the provided market data and give trading recommendations.
+            
+            Respond with JSON in this exact format:
+            {
+                "action": "BUY" | "SELL" | "HOLD",
+                "confidence": 0.0-1.0,
+                "risk_level": "LOW" | "MEDIUM" | "HIGH",
+                "entry_price": number,
+                "stop_loss": number,
+                "take_profit": number,
+                "reasoning": "detailed explanation",
+                "technical_signals": ["list", "of", "signals"],
+                "market_sentiment": "BULLISH" | "BEARISH" | "NEUTRAL"
+            }"""
+            
+            # Note that the newest Gemini model series is "gemini-2.5-flash" or "gemini-2.5-pro"
+            response = self.client.models.generate_content(
+                model="gemini-2.5-pro",
+                contents=[
+                    types.Content(role="user", parts=[types.Part(text=analysis_prompt)])
                 ],
-                response_format={"type": "json_object"}
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    response_mime_type="application/json",
+                    response_schema=TradingRecommendation,
+                ),
             )
             
-            content = response.choices[0].message.content
-            if content is None:
-                raise ValueError("Empty response from OpenAI")
-            result = json.loads(content)
+            if response.text is None:
+                raise ValueError("Empty response from Gemini")
+            result = json.loads(response.text)
             
             # Validate and format the response
             return self._validate_analysis_result(result, trading_mode)
@@ -176,18 +192,16 @@ class AIMarketAnalyzer:
             Provide a 2-3 sentence summary that a trader would understand.
             """
             
-            # the newest OpenAI model is "gpt-5" which was released August 7, 2025.
-            # do not change this unless explicitly requested by the user
-            response = self.openai.chat.completions.create(
-                model="gpt-5",
-                messages=[
-                    {"role": "system", "content": "You are a forex market analyst. Provide clear, concise market summaries."},
-                    {"role": "user", "content": summary_prompt}
-                ]
+            # Note that the newest Gemini model series is "gemini-2.5-flash" or "gemini-2.5-pro"
+            response = self.client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=summary_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction="You are a forex market analyst. Provide clear, concise market summaries."
+                )
             )
             
-            content = response.choices[0].message.content
-            return content.strip() if content else "Analysis not available."
+            return response.text.strip() if response.text else "Analysis not available."
             
         except Exception as e:
             return f"Market analysis available. Current recommendation: {analysis_result['action']} with {analysis_result['confidence']:.0%} confidence."
